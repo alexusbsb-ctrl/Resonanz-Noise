@@ -21,9 +21,12 @@ private:
     ResonanzNoiseAudioProcessor& proc;
     NeonLook look;
     struct Knob { juce::Slider s; juce::Label l; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> a; };
-    std::array<Knob, 10> knobs;
+    std::array<Knob, 11> knobs;
     juce::ToggleButton softClip { "SOFT CLIP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> softAtt;
+    juce::ToggleButton autoThr { "AUTO THRESHOLD" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
+    float thrDb = -60, envDb = -100;
     float inDb = -100, outDb = -100, gate = 0, lim = 0;
     std::array<float, 200> history {};
     int histPos = 0;

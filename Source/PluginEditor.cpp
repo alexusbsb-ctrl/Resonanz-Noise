@@ -20,9 +20,9 @@ void NeonLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, 
 ResonanzNoiseAudioProcessorEditor::ResonanzNoiseAudioProcessorEditor (ResonanzNoiseAudioProcessor& p)
     : AudioProcessorEditor (&p), proc (p)
 {
-    const char* ids[] = { "threshold", "hysteresis", "range", "hold", "sidechainHP", "mass", "tension", "damping", "ceiling", "output" };
-    const char* names[] = { "THRESHOLD", "HYSTERESIS", "RANGE", "HOLD", "SC HP", "MASS", "TENSION", "DAMPING", "CEILING", "OUTPUT" };
-    for (int i = 0; i < 10; ++i)
+    const char* ids[] = { "denoise", "threshold", "hysteresis", "range", "hold", "sidechainHP", "mass", "tension", "damping", "ceiling", "output" };
+    const char* names[] = { "DENOISE", "THRESHOLD", "HYSTERESIS", "RANGE", "HOLD", "SC HP", "MASS", "TENSION", "DAMPING", "CEILING", "OUTPUT" };
+    for (int i = 0; i < 11; ++i)
     {
         auto& k = knobs[(size_t) i];
         k.s.setLookAndFeel (&look);
@@ -41,6 +41,10 @@ ResonanzNoiseAudioProcessorEditor::ResonanzNoiseAudioProcessorEditor (ResonanzNo
     softClip.setColour (juce::ToggleButton::tickColourId, cyan);
     addAndMakeVisible (softClip);
     softAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "softclip", softClip);
+    autoThr.setColour (juce::ToggleButton::textColourId, text);
+    autoThr.setColour (juce::ToggleButton::tickColourId, cyan);
+    addAndMakeVisible (autoThr);
+    autoAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "autothr", autoThr);
     setResizable (true, true);
     setResizeLimits (760, 480, 1400, 900);
     setSize (860, 520);
@@ -57,6 +61,7 @@ void ResonanzNoiseAudioProcessorEditor::timerCallback()
     inDb = juce::jmax (proc.meterIn.load(), inDb - 1.5f);
     outDb = juce::jmax (proc.meterOut.load(), outDb - 1.5f);
     gate = proc.meterGate.load(); lim = proc.meterLimit.load();
+    thrDb = proc.meterThr.load(); envDb = proc.meterEnv.load();
     history[(size_t) histPos] = gate; histPos = (histPos + 1) % (int) history.size();
     repaint();
 }
@@ -70,7 +75,7 @@ void ResonanzNoiseAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText ("RESONANZ", 24, 16, 200, 34, juce::Justification::left);
     g.setColour (magenta); g.drawText ("NOISE", 178, 16, 140, 34, juce::Justification::left);
     g.setColour (text.withAlpha (0.5f)); g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("PHYSICAL MODELING NOISE GATE", 24, 48, 300, 16, juce::Justification::left);
+    g.drawText ("SPECTRAL DENOISER + PHYSICAL MODELING GATE", 24, 48, 400, 16, juce::Justification::left);
 
     // Valve scope
     auto scope = juce::Rectangle<float> (24, 76, b.getWidth() - 140, 120);
@@ -87,6 +92,7 @@ void ResonanzNoiseAudioProcessorEditor::paint (juce::Graphics& g)
     g.strokePath (pth, juce::PathStrokeType (2.5f));
     g.setColour (text.withAlpha (0.5f));
     g.drawText ("VALVE " + juce::String (juce::roundToInt (gate * 100)) + "%", scope.reduced (10).toNearestInt(), juce::Justification::topRight);
+    g.drawText ("LEVEL " + juce::String (envDb, 1) + " dB   THR " + juce::String (thrDb, 1) + " dB", scope.reduced (10).toNearestInt(), juce::Justification::topLeft);
 
     // Meters
     auto meter = [&] (float x, float db, juce::Colour c, const char* label)
@@ -111,16 +117,20 @@ void ResonanzNoiseAudioProcessorEditor::paint (juce::Graphics& g)
 void ResonanzNoiseAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (34).withTop (232);
-    softClip.setBounds (area.removeFromBottom (24).removeFromRight (110));
+    { auto bottom = area.removeFromBottom (24);
+      softClip.setBounds (bottom.removeFromRight (110));
+      autoThr.setBounds (bottom.removeFromRight (160)); }
     const int rowH = area.getHeight() / 2;
     for (int row = 0; row < 2; ++row)
     {
         auto r = area.removeFromTop (rowH);
-        const int w = r.getWidth() / 5;
-        for (int c = 0; c < 5; ++c)
+        const int w = r.getWidth() / 6;
+        for (int c = 0; c < 6; ++c)
         {
             auto cell = r.removeFromLeft (w);
-            auto& k = knobs[(size_t) (row * 5 + c)];
+            const int idx = row * 6 + c;
+            if (idx >= (int) knobs.size()) break;
+            auto& k = knobs[(size_t) idx];
             k.l.setBounds (cell.removeFromTop (16));
             k.s.setBounds (cell);
         }

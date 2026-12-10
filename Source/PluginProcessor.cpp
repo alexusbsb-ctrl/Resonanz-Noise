@@ -11,7 +11,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonanzNoiseAudioProcessor:
 {
     using P = juce::AudioParameterFloat; using R = juce::NormalisableRange<float>;
     juce::AudioProcessorValueTreeState::ParameterLayout l;
-    l.add (std::make_unique<P> (juce::ParameterID { "threshold", 1 }, "Threshold", R (-90.f, 0.f, 0.1f), -45.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<P> (juce::ParameterID { "threshold", 1 }, "Threshold", R (-90.f, 0.f, 0.1f), -60.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<P> (juce::ParameterID { "hysteresis", 1 }, "Hysteresis", R (0.f, 20.f, 0.1f), 6.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<P> (juce::ParameterID { "range", 1 }, "Range", R (-100.f, 0.f, 0.1f), -80.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<P> (juce::ParameterID { "mass", 1 }, "Mass", R (0.f, 1.f, 0.001f), 0.35f));
@@ -22,6 +22,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonanzNoiseAudioProcessor:
     l.add (std::make_unique<P> (juce::ParameterID { "ceiling", 1 }, "Ceiling", R (-12.f, 0.f, 0.1f), -0.3f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<P> (juce::ParameterID { "output", 1 }, "Output", R (-24.f, 12.f, 0.1f), 0.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "softclip", 1 }, "Soft Clip", true));
+    l.add (std::make_unique<P> (juce::ParameterID { "denoise", 1 }, "Denoise", R (0.f, 40.f, 0.1f), 18.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "autothr", 1 }, "Auto Threshold", true));
     return l;
 }
 
@@ -30,6 +32,9 @@ void ResonanzNoiseAudioProcessor::prepareToPlay (double sampleRate, int)
     sr = sampleRate; valve.reset(); env = 0.f; isOpen = false; holdCounter = 0; limGain = 1.f;
     std::fill (std::begin (hpState), std::end (hpState), 0.f);
     std::fill (std::begin (hpPrevX), std::end (hpPrevX), 0.f);
+    for (auto& d : denoisers) d.prepare (sampleRate);
+    floorDb = -40.f;
+    setLatencySamples (SpectralDenoiser::size);
 }
 
 bool ResonanzNoiseAudioProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -48,12 +53,16 @@ static inline float sanitize (float x) noexcept
 void ResonanzNoiseAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    const int nCh = juce::jmin (getTotalNumInputChannels(), 8), n = buffer.getNumSamples();
+    const int nCh = juce::jmin (getTotalNumInputChannels(), 2), n = buffer.getNumSamples();
     for (int c = nCh; c < getTotalNumOutputChannels(); ++c) buffer.clear (c, 0, n);
 
     auto p = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    const float openThr = juce::Decibels::decibelsToGain (p ("threshold"));
-    const float closeThr = juce::Decibels::decibelsToGain (p ("threshold") - p ("hysteresis"));
+    const float userThrDb = p ("threshold"), hysDb = p ("hysteresis");
+    const bool autoThr = p ("autothr") > 0.5f;
+    const float denoiseDb = p ("denoise");
+    for (auto& dn : denoisers) dn.setAmountDb (denoiseDb);
+    const float floorFall = std::exp (-1.f / (0.05f * (float) sr)), floorRise = 6.0f / (float) sr; // dB per sample
+    float thrDb = userThrDb;
     const float floorG = juce::Decibels::decibelsToGain (p ("range"), -100.f);
     const float mass = 0.0005f + p ("mass") * 0.02f;
     const float k = (50.f + p ("tension") * 4000.f) / mass * 0.001f;   // spring constant / mass
@@ -64,7 +73,7 @@ void ResonanzNoiseAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
     const float outG = juce::Decibels::decibelsToGain (p ("output"));
     const bool soft = p ("softclip") > 0.5f;
     const float dt = 1.0f / (float) sr;
-    const float envAtt = std::exp (-1.f / (0.0005f * (float) sr)), envRel = std::exp (-1.f / (0.03f * (float) sr));
+    const float envAtt = std::exp (-1.f / (0.002f * (float) sr)), envRel = std::exp (-1.f / (0.05f * (float) sr));
     const float limRel = std::exp (-1.f / (0.08f * (float) sr));
 
     float peakIn = 0.f, peakOut = 0.f, minLim = 1.f;
@@ -73,17 +82,26 @@ void ResonanzNoiseAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
         float det = 0.f;
         for (int c = 0; c < nCh; ++c)
         {
-            float x = sanitize (buffer.getSample (c, i));
+            float x = sanitize (denoisers[c].process (sanitize (buffer.getSample (c, i))));
             buffer.setSample (c, i, x);
             peakIn = juce::jmax (peakIn, std::abs (x));
             float hp = hpA * (hpState[c] + x - hpPrevX[c]);   // one-pole HP sidechain
             hpPrevX[c] = x; hpState[c] = sanitize (hp);
-            det = juce::jmax (det, std::abs (hp));
+            det = juce::jmax (det, hp * hp);   // power detector (RMS) - ignores isolated noise peaks
         }
         env = det > env ? envAtt * env + (1 - envAtt) * det : envRel * env + (1 - envRel) * det;
+        env = sanitize (env);
+        const float envDb = 10.f * std::log10 (env + 1.0e-12f);
 
-        if (env > openThr) { isOpen = true; holdCounter = holdSamples; }
-        else if (env < closeThr) { if (holdCounter > 0) --holdCounter; else isOpen = false; }
+        // Adaptive noise floor: falls fast to quiet parts, rises slowly (6 dB/s)
+        floorDb = envDb < floorDb ? floorFall * floorDb + (1 - floorFall) * envDb : floorDb + floorRise;
+        thrDb = autoThr ? juce::jlimit (-90.f, -20.f, juce::jmax (userThrDb, floorDb + hysDb + 6.f)) : userThrDb;
+        const float openThr = juce::Decibels::decibelsToGain (thrDb);
+        const float closeThr = juce::Decibels::decibelsToGain (thrDb - hysDb);
+        const float envLin = std::sqrt (env);
+
+        if (envLin > openThr) { isOpen = true; holdCounter = holdSamples; }
+        else if (envLin < closeThr) { if (holdCounter > 0) --holdCounter; else isOpen = false; }
 
         const float pos = valve.process (isOpen ? 1.f : 0.f, k * 1000.f, d * 10.f, dt);
         const float shaped = pos * pos * (3.f - 2.f * pos);      // smooth valve aperture
@@ -107,6 +125,8 @@ void ResonanzNoiseAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
         }
         meterGate.store (shaped);
     }
+    meterThr.store (thrDb);
+    meterEnv.store (10.f * std::log10 (env + 1.0e-12f));
     meterIn.store (juce::Decibels::gainToDecibels (peakIn, -100.f));
     meterOut.store (juce::Decibels::gainToDecibels (peakOut, -100.f));
     meterLimit.store (juce::Decibels::gainToDecibels (minLim, -100.f));

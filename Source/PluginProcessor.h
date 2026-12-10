@@ -3,6 +3,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+#include "SpectralDenoiser.h"
 
 // Physical model of the gate: a mass-spring-damper "valve" whose position (0..1)
 // is the gain. The detector pushes the valve with a force toward open/closed.
@@ -44,12 +45,15 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    std::atomic<float> meterThr { -45.0f }, meterEnv { -100.0f };
     std::atomic<float> meterIn { -100.0f }, meterOut { -100.0f }, meterGate { 0.0f }, meterLimit { 0.0f };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     double sr = 44100.0;
     GateValve valve;
+    SpectralDenoiser denoisers[2];
+    float floorDb = -40.0f;
     float env = 0.0f, hpState[8] {}, hpPrevX[8] {};
     bool isOpen = false;
     int holdCounter = 0;
