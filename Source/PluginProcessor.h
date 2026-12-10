@@ -1,6 +1,8 @@
 #pragma once
-#include <JuceHeader.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
+#include <algorithm>
+#include <cmath>
 
 // Physical model of the gate: a mass-spring-damper "valve" whose position (0..1)
 // is the gain. The detector pushes the valve with a force toward open/closed.

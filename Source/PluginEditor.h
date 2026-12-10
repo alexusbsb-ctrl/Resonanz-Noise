@@ -1,5 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
+#include <array>
+#include <memory>
 
 class NeonLook : public juce::LookAndFeel_V4
 {
