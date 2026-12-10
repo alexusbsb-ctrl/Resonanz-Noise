@@ -13,7 +13,7 @@ Noise gate em que o "portão" é uma válvula física (massa–mola–amortecedo
 
 ## Compilar localmente
 ```
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
 ```
-Requer CMake 3.22+ e Ninja (ou Visual Studio 2022, caso escolha outro gerador). O JUCE é baixado automaticamente. Licença JUCE: veja juce.com (AGPLv3 ou comercial).
+Requer CMake 3.22+ e Visual Studio 2022. O JUCE é baixado automaticamente. Licença JUCE: veja juce.com (AGPLv3 ou comercial).
