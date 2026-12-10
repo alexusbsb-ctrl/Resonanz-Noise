@@ -47,7 +47,12 @@ void ResonanzNoiseAudioProcessor::prepareToPlay(double sampleRate, int)
 void ResonanzNoiseAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    const int channels = buffer.getNumChannels(), samples = buffer.getNumSamples();
+    // Hosts may expose buffers with a different channel count during bus negotiation.
+    // Never access more channels than the active main output bus.
+    const int channels = juce::jmin(buffer.getNumChannels(), getTotalNumOutputChannels());
+    const int samples = buffer.getNumSamples();
+    if (channels <= 0 || samples <= 0)
+        return;
     const float threshold = dbToGain(parameters.getRawParameterValue("threshold")->load());
     const float attackMs = parameters.getRawParameterValue("attack")->load();
     const float releaseMs = parameters.getRawParameterValue("release")->load();
@@ -60,11 +65,15 @@ void ResonanzNoiseAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const float releaseCoeff = std::exp(-1.0f / (float)(sr * releaseMs * 0.001));
     const float holdSamples = holdMs * 0.001f * (float)sr;
     float peakIn = 0.0f, peakOut = 0.0f, minGain = 1.0f;
+    std::array<float*, 2> channelData { nullptr, nullptr };
+    for (int ch = 0; ch < channels && ch < 2; ++ch)
+        channelData[(size_t) ch] = buffer.getWritePointer(ch);
 
     for (int i = 0; i < samples; ++i)
     {
         float detector = 0.0f;
-        for (int ch = 0; ch < channels; ++ch) detector = juce::jmax(detector, std::abs(safeSample(buffer.getReadPointer(ch)[i])));
+        for (int ch = 0; ch < channels && ch < 2; ++ch)
+            detector = juce::jmax(detector, std::abs(safeSample(channelData[(size_t) ch][i])));
         peakIn = juce::jmax(peakIn, detector);
         const float envCoeff = detector > envelope ? attackCoeff : releaseCoeff;
         envelope = envCoeff * envelope + (1.0f - envCoeff) * detector;
@@ -94,9 +103,9 @@ void ResonanzNoiseAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
         // Linked peak safety limiter with instantaneous attack and smooth release.
         const float limiterRelease = std::exp(-1.0f / (float)(sr * 0.08));
-        for (int ch = 0; ch < channels; ++ch)
+        for (int ch = 0; ch < channels && ch < 2; ++ch)
         {
-            float x = safeSample(buffer.getWritePointer(ch)[i]) * gateGain;
+            float x = safeSample(channelData[(size_t) ch][i]) * gateGain;
             const float absX = std::abs(x);
             if (absX > limiterEnvelope) limiterEnvelope = absX;
             else limiterEnvelope = limiterRelease * limiterEnvelope + (1.0f - limiterRelease) * absX;
@@ -105,7 +114,7 @@ void ResonanzNoiseAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             // Soft clip is a final fault barrier; normal operation remains below the ceiling.
             x = ceiling * std::tanh(x / juce::jmax(ceiling, 1.0e-6f));
             x = safeSample(x);
-            buffer.getWritePointer(ch)[i] = x;
+            channelData[(size_t) ch][i] = x;
             peakOut = juce::jmax(peakOut, std::abs(x));
         }
     }
@@ -114,6 +123,18 @@ void ResonanzNoiseAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 }
 
 juce::AudioProcessorEditor* ResonanzNoiseAudioProcessor::createEditor() { return new ResonanzNoiseAudioProcessorEditor(*this); }
-void ResonanzNoiseAudioProcessor::getStateInformation(juce::MemoryBlock& d) { auto s = parameters.copyState(); std::unique_ptr<juce::XmlElement> x(s.createXml()); copyXmlToBinary(*x, d); }
-void ResonanzNoiseAudioProcessor::setStateInformation(const void* d, int n) { std::unique_ptr<juce::XmlElement> x(getXmlFromBinary(d, n)); if (x && x->hasTagName(parameters.state.getType())) parameters.replaceState(juce::ValueTree::fromXml(*x)); }
+void ResonanzNoiseAudioProcessor::getStateInformation(juce::MemoryBlock& d)
+{
+    const auto state = parameters.copyState();
+    if (auto xml = state.createXml())
+        copyXmlToBinary(*xml, d);
+}
+void ResonanzNoiseAudioProcessor::setStateInformation(const void* data, int size)
+{
+    if (data == nullptr || size <= 0)
+        return;
+    if (auto xml = std::unique_ptr<juce::XmlElement>(getXmlFromBinary(data, size)))
+        if (xml->hasTagName(parameters.state.getType()))
+            parameters.replaceState(juce::ValueTree::fromXml(*xml));
+}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ResonanzNoiseAudioProcessor(); }

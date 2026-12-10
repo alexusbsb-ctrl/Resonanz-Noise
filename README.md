@@ -1,24 +1,16 @@
-# Resonanz Noise
+# Resonanz Noise — Windows VST3
 
-Adaptive noise gate / expander VST3 built with JUCE 8 and C++17.
+JUCE 8.0.6 / C++17. Build on GitHub Actions with Windows Server 2022, MSVC x64 and Ninja.
 
-## Build (Windows 64-bit)
+## Build
+1. Upload the complete folder contents to a GitHub repository.
+2. Open **Actions** and run **Build Resonanz Noise (Windows)**.
+3. Download the `ResonanzNoise-VST3-Windows` artifact.
+4. Install the complete `Resonanz Noise.vst3` bundle in Reaper's VST3 folder, then run **Clear cache / Re-scan** in Reaper.
 
-The GitHub Actions workflow in `.github/workflows/build-windows.yml` runs on `windows-2022`, explicitly initializes the MSVC 2022 x64 environment, configures CMake with the Ninja generator, builds the VST3 target, verifies the output, and publishes the plugin as an artifact.
+## Crash troubleshooting
+- Remove older copies of `Resonanz Noise.vst3` before installing the new build; duplicate versions can cause Reaper to load an old binary.
+- Test in Reaper's Plug-in Manager with a rescan.
+- If it still crashes, capture the Reaper crash report and send the faulting module / exception code.
 
-For a local Visual Studio build, install Visual Studio 2022 with the Desktop development with C++ workload and CMake, then run:
-
-```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --target ResonanzNoise_VST3 --parallel
-```
-
-The GitHub workflow uses Ninja with the MSVC 2022 x64 compiler environment. JUCE 8.0.6 is fetched by CMake at configure time, so the first build requires internet access. The plugin is VST3-only and supports mono/stereo buses.
-
-## DSP safety
-
-`processBlock` uses `juce::ScopedNoDenormals`, sanitizes non-finite/subnormal samples, uses an adaptive envelope/noise-floor gate with hold and soft-knee behavior, and applies a linked output limiter plus a final soft-clip safety stage.
-
-## Parameters
-
-Threshold, Attack, Release, Hold, Range, Soft Knee, Noise Adapt, Safety Ceiling.
+This package contains defensive guards for host buffer channel negotiation and invalid state data. It has not been runtime-tested inside Reaper in this environment.

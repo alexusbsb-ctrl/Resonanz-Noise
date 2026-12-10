@@ -4,11 +4,15 @@ ResonanzNoiseAudioProcessorEditor::ResonanzNoiseAudioProcessorEditor(ResonanzNoi
  : AudioProcessorEditor(&p), processor(p)
 {
     setSize(760, 510);
+    setResizable(false, false);
+    setWantsKeyboardFocus(false);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         knobs[i] = std::make_unique<Knob>();
+        knobs[i]->setName(labels[i]);
         addAndMakeVisible(*knobs[i]);
-        attachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters, ids[i], *knobs[i]);
+        if (processor.parameters.getParameter(ids[i]) != nullptr)
+            attachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters, ids[i], *knobs[i]);
     }
     startTimerHz(15);
 }
