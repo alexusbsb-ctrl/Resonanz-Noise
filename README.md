@@ -1,16 +1,19 @@
-# Resonanz Noise — Windows VST3
+# Resonanz Noise — VST3 Noise Gate (Physical Modeling)
 
-JUCE 8.0.6 / C++17. Build on GitHub Actions with Windows Server 2022, MSVC x64 and Ninja.
+Noise gate em que o "portão" é uma válvula física (massa–mola–amortecedor). O detector empurra a válvula para abrir/fechar; MASS, TENSION e DAMPING mudam a inércia e o "balanço" da abertura, gerando transições naturais sem cliques.
 
-## Build
-1. Upload the complete folder contents to a GitHub repository.
-2. Open **Actions** and run **Build Resonanz Noise (Windows)**.
-3. Download the `ResonanzNoise-VST3-Windows` artifact.
-4. Install the complete `Resonanz Noise.vst3` bundle in Reaper's VST3 folder, then run **Clear cache / Re-scan** in Reaper.
+**Controles:** Threshold, Hysteresis, Range, Hold, SC HP (filtro do sidechain), Mass, Tension, Damping, Ceiling (teto do limiter), Output, Soft Clip.
 
-## Crash troubleshooting
-- Remove older copies of `Resonanz Noise.vst3` before installing the new build; duplicate versions can cause Reaper to load an old binary.
-- Test in Reaper's Plug-in Manager with a rescan.
-- If it still crashes, capture the Reaper crash report and send the faulting module / exception code.
+**Segurança na saída do processBlock:** limiter de pico com ataque instantâneo, soft clipper (tanh), hard clip no teto, `ScopedNoDenormals` e saneamento de NaN/Inf/denormals em cada amostra.
 
-This package contains defensive guards for host buffer channel negotiation and invalid state data. It has not been runtime-tested inside Reaper in this environment.
+## Compilar no GitHub (Windows)
+1. Crie um repositório e envie esta pasta (incluindo `.github/`).
+2. Abra a aba **Actions** → "Build Windows VST3" roda sozinho (ou clique em *Run workflow*).
+3. Baixe o artefato `ResonanzNoise-VST3-Windows-x64` e copie `Resonanz Noise.vst3` para `C:\Program Files\Common Files\VST3`.
+
+## Compilar localmente
+```
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+Requer CMake 3.22+ e Visual Studio 2022. O JUCE é baixado automaticamente. Licença JUCE: veja juce.com (AGPLv3 ou comercial).
