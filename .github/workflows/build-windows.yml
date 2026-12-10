@@ -1,19 +1,26 @@
 name: Build Windows VST3
+
 on:
   push:
   pull_request:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Configure
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64
-      - name: Build
-        run: cmake --build build --config Release --parallel
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure with CMake and Ninja
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3
+        run: cmake --build build --parallel
+
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
           name: ResonanzNoise-VST3-Windows-x64
           path: build/ResonanzNoise_artefacts/Release/VST3/
+          if-no-files-found: error
